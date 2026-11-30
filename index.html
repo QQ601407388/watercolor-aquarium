@@ -7,7 +7,7 @@
 <style>
   html, body {
     margin: 0; padding: 0; height: 100%; overflow: hidden;
-    background: #efeade;
+    background: radial-gradient(125% 85% at 50% 0%, #f5f2e7 0%, #e8eeea 48%, #d8e4e2 100%);
     font-family: "Songti SC", "STSong", "PingFang SC", serif;
     -webkit-tap-highlight-color: transparent;
   }
@@ -365,10 +365,11 @@
   window.addEventListener('resize', function () { resize(); });
   window.addEventListener('orientationchange', function () { setTimeout(resize, 260); });
 
-  loadImages().then(function () {
-    resize();
-    requestAnimationFrame(function (now) { last = now; frame(now); });
-  });
+  loadImages();
+
+  // 不等图片全部就绪就开始动画：背景先出，鱼和草随后逐张浮现
+  resize();
+  requestAnimationFrame(function (now) { last = now; frame(now); });
 })();
 </script>
 </body>
