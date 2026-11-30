@@ -259,16 +259,21 @@
       ctx.rotate(tilt);
 
       // 切片形变：鱼头（左侧）保持不动，越靠尾巴（右侧）摆幅越大，形成游动时的波浪
-      var N = 12, iw = img.width, ih = img.height, step = iw / N;
-      for (var s = 0; s < N; s++) {
-        var nx = (s + 0.5) / N;
-        var fall = nx > 0.45 ? (nx - 0.45) / 0.55 : 0;
-        var amp = sz * f.wag * Math.pow(fall, 1.6);
-        var off = Math.sin(t * f.freq - nx * 2.4 + f.wagPhase) * amp;
-        var dx = -sz / 2 + (s * step / iw) * sz;
-        var dw = step / iw * sz + 0.6;               // 多 1px 重叠，避免切片之间出现缝
-        ctx.drawImage(img, s * step, 0, step, ih, dx + off, -sz / 2, dw, sz);
-      }
+        var N = 12, iw = img.width, ih = img.height, step = iw / N;
+        // 每条切缝只算一次位置，相邻切片共用同一条缝 → 不会出现接缝或双重边缘
+        function wagOff(nx) {
+          var fall = nx > 0.45 ? (nx - 0.45) / 0.55 : 0;
+          var amp = sz * f.wag * Math.pow(fall, 1.6);
+          return Math.sin(t * f.freq - nx * 2.4 + f.wagPhase) * amp;
+        }
+        var edge = new Array(N + 1);
+        for (var k = 0; k <= N; k++) {
+          edge[k] = -sz / 2 + (k / N) * sz + wagOff(k / N);
+        }
+        for (var s = 0; s < N; s++) {
+          var dw = edge[s + 1] - edge[s];
+          ctx.drawImage(img, s * step, 0, step, ih, edge[s], -sz / 2, dw, sz);
+        }
       ctx.restore();
     });
   }
