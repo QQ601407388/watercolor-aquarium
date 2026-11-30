@@ -252,8 +252,9 @@
 
       ctx.save();
       ctx.translate(f.x, f.y);
-      ctx.rotate(tilt * f.dir);
-      ctx.scale(f.dir, 1);
+      // 素材里的鱼一律朝左绘制：向左游(dir=-1)时不镜像，向右游(dir=1)时水平翻转
+      ctx.scale(-f.dir, 1);
+      ctx.rotate(tilt);
       ctx.drawImage(img, -sz / 2, -sz / 2, sz, sz);
       ctx.restore();
     });
