@@ -108,9 +108,9 @@
   var t = 0;
 
   var SPECIES = [
-    { img: 'koi',  base: 0.34, n: 3, speed: [16, 28], scale: [0.9, 1.25] },
-    { img: 'gold', base: 0.26, n: 4, speed: [20, 34], scale: [0.85, 1.2] },
-    { img: 'blue', base: 0.16, n: 6, speed: [30, 52], scale: [0.8, 1.15] }
+    { img: 'koi',  base: 0.34, n: 3, speed: [16, 28], scale: [0.9, 1.25], wag: 0.030, freq: 2.6 },
+    { img: 'gold', base: 0.26, n: 4, speed: [20, 34], scale: [0.85, 1.2], wag: 0.055, freq: 3.4 },
+    { img: 'blue', base: 0.16, n: 6, speed: [30, 52], scale: [0.8, 1.15], wag: 0.042, freq: 4.2 }
   ];
 
   function rand(a, b) { return a + Math.random() * (b - a); }
@@ -133,6 +133,9 @@
           phase: rand(0, Math.PI * 2),
           bob: rand(0.35, 0.8),
           spin: rand(0.02, 0.05),
+          wag: sp.wag * rand(0.85, 1.2),
+          freq: sp.freq * rand(0.9, 1.1),
+          wagPhase: rand(0, Math.PI * 2),
           target: null
         });
       }
@@ -220,8 +223,7 @@
     });
   }
 
-  function drawFish(dt) {
-    var unit = Math.min(W, H);
+  function drawFish(dt) {    var unit = Math.min(W, H);
     fish.forEach(function (f) {
       // 游动
       var speed = f.speed * (f.target ? 1.45 : 1);
@@ -255,7 +257,18 @@
       // 素材里的鱼一律朝左绘制：向左游(dir=-1)时不镜像，向右游(dir=1)时水平翻转
       ctx.scale(-f.dir, 1);
       ctx.rotate(tilt);
-      ctx.drawImage(img, -sz / 2, -sz / 2, sz, sz);
+
+      // 切片形变：鱼头（左侧）保持不动，越靠尾巴（右侧）摆幅越大，形成游动时的波浪
+      var N = 12, iw = img.width, ih = img.height, step = iw / N;
+      for (var s = 0; s < N; s++) {
+        var nx = (s + 0.5) / N;
+        var fall = nx > 0.45 ? (nx - 0.45) / 0.55 : 0;
+        var amp = sz * f.wag * Math.pow(fall, 1.6);
+        var off = Math.sin(t * f.freq - nx * 2.4 + f.wagPhase) * amp;
+        var dx = -sz / 2 + (s * step / iw) * sz;
+        var dw = step / iw * sz + 0.6;               // 多 1px 重叠，避免切片之间出现缝
+        ctx.drawImage(img, s * step, 0, step, ih, dx + off, -sz / 2, dw, sz);
+      }
       ctx.restore();
     });
   }
