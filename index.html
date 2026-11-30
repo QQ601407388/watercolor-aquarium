@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>水彩鱼缸</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    background: #efeade;
+    font-family: "Songti SC", "STSong", "PingFang SC", serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #tank { display: block; width: 100%; height: 100%; }
+  .ui {
+    position: fixed; left: 0; right: 0; bottom: 0;
+    display: flex; align-items: baseline; justify-content: space-between;
+    padding: 18px 22px 20px; pointer-events: none;
+    color: #4a5759; mix-blend-mode: multiply;
+  }
+  .ui h1 {
+    margin: 0; font-size: 15px; letter-spacing: 0.32em; font-weight: 400;
+    color: #52605f;
+  }
+  .ui .hint {
+    margin: 0; font-size: 12.5px; letter-spacing: 0.12em; color: #7b847f;
+    transition: opacity 1.2s ease;
+  }
+  @media (max-width: 520px) {
+    .ui { padding: 14px 16px 16px; flex-direction: column; align-items: flex-start; gap: 6px; }
+	.ui h1 { font-size: 13px; }
+    .ui .hint { font-size: 11.5px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="tank"></canvas>
+<div class="ui">
+  <h1>水 彩 鱼 缸</h1>
+  <p class="hint" id="hint">轻点水面，撒一点鱼食</p>
+</div>
+<script>
+(function () {
+  var canvas = document.getElementById('tank');
+  var ctx = canvas.getContext('2d');
+  var W = 0, H = 0, DPR = 1;
+
+  var IMG = {};
+  var ASSETS = {
+    bg: 'assets/bg.jpg',
+    koi: 'assets/fish-koi.png',
+    gold: 'assets/fish-gold.png',
+    blue: 'assets/fish-blue.png',
+    plant: 'assets/plant.png'
+  };
+
+  function loadImages() {
+    var keys = Object.keys(ASSETS);
+    return Promise.all(keys.map(function (k) {
+      return new Promise(function (resolve) {
+        var img = new Image();
+        img.onload = function () { IMG[k] = img; resolve(); };
+        img.onerror = function () { resolve(); };
+        img.src = ASSETS[k];
+      });
+    }));
+  }
+
+  function buildBeams() {
+    // 离屏绘制柔和光柱：白 -> 透明，边缘自然衰减
+    beamLayer = document.createElement('canvas');
+    beamLayer.width = Math.max(1, Math.floor(W));
+    beamLayer.height = Math.max(1, Math.floor(H));
+    var c = beamLayer.getContext('2d');
+    if (!c) return;
+    for (var i = 0; i < 4; i++) {
+      var cx = W * (0.16 + i * 0.23) + rand(-18, 18);
+      var topW = W * 0.055, botW = W * 0.16;
+      var g = c.createLinearGradient(0, 0, 0, H * 0.82);
+      g.addColorStop(0, 'rgba(255,255,255,' + rand(0.20, 0.34).toFixed(3) + ')');
+      g.addColorStop(0.55, 'rgba(255,255,255,0.10)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = g;
+      c.beginPath();
+      c.moveTo(cx - topW, 0);
+      c.bezierCurveTo(cx - topW * 0.6, H * 0.4, cx - botW, H * 0.7, cx - botW, H * 0.82);
+      c.lineTo(cx + botW, H * 0.82);
+      c.bezierCurveTo(cx + botW, H * 0.7, cx + topW * 0.6, H * 0.4, cx + topW, 0);
+      c.closePath();
+      c.fill();
+    }
+  }
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = canvas.clientWidth;
+    H = canvas.clientHeight;
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    layout();
+    buildBeams();
+  }
+
+  // ---------- 场景 ----------
+  var fish = [], bubbles = [], ripples = [], foods = [], plants = [];
+  var beamLayer = null;
+  var t = 0;
+
+  var SPECIES = [
+    { img: 'koi',  base: 0.34, n: 3, speed: [16, 28], scale: [0.9, 1.25] },
+    { img: 'gold', base: 0.26, n: 4, speed: [20, 34], scale: [0.85, 1.2] },
+    { img: 'blue', base: 0.16, n: 6, speed: [30, 52], scale: [0.8, 1.15] }
+  ];
+
+  function rand(a, b) { return a + Math.random() * (b - a); }
+
+  function layout() {
+    fish.length = 0; bubbles.length = 0; ripples.length = 0; foods.length = 0; plants.length = 0;
+
+    var unit = Math.min(W, H);
+
+    SPECIES.forEach(function (sp) {
+      for (var i = 0; i < sp.n; i++) {
+        var size = unit * sp.base * rand(sp.scale[0], sp.scale[1]);
+        fish.push({
+          img: sp.img,
+          x: rand(0, W),
+          y: rand(H * 0.22, H * 0.86),
+          size: size,
+          dir: Math.random() < 0.5 ? 1 : -1,
+          speed: rand(sp.speed[0], sp.speed[1]),
+          phase: rand(0, Math.PI * 2),
+          bob: rand(0.35, 0.8),
+          spin: rand(0.02, 0.05),
+          target: null
+        });
+      }
+    });
+
+    for (var b = 0; b < 34; b++) {
+      bubbles.push({
+        x: rand(0, W), y: rand(0, H), r: rand(1.2, 4.2),
+        v: rand(9, 30), phase: rand(0, 6.28), amp: rand(2, 8)
+      });
+    }
+
+    var nPlants = Math.max(3, Math.round(W / 260));
+    for (var p = 0; p < nPlants; p++) {
+      plants.push({
+        x: (p + 0.5) * (W / nPlants) + rand(-40, 40),
+        h: unit * rand(0.26, 0.46),
+        phase: rand(0, 6.28),
+        sway: rand(0.6, 1.4),
+        flip: Math.random() < 0.5
+      });
+    }
+  }
+
+  // ---------- 绘制 ----------
+  function drawBackground() {
+    if (IMG.bg) {
+      var scale = Math.max(W / IMG.bg.width, H / IMG.bg.height) * 1.02;
+      var dw = IMG.bg.width * scale, dh = IMG.bg.height * scale;
+      ctx.drawImage(IMG.bg, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    } else {
+      ctx.fillStyle = '#dfe7e6';
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // 水色由浅到深的沉积
+    var g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, 'rgba(255,255,255,0.55)');
+    g.addColorStop(0.32, 'rgba(232,244,242,0.10)');
+    g.addColorStop(1, 'rgba(88,116,116,0.30)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // 水面波光
+    ctx.save();
+    ctx.globalAlpha = 0.5;
+    for (var i = 0; i < 3; i++) {
+      var off = Math.sin(t * 0.22 + i * 1.7) * 12;
+      var yy = H * (0.045 + i * 0.032) + off;
+      ctx.beginPath();
+      ctx.moveTo(0, yy);
+      for (var x = 0; x <= W; x += 18) {
+        ctx.lineTo(x, yy + Math.sin((x / W) * 6.2 + t * 0.5 + i) * 5);
+      }
+      ctx.strokeStyle = 'rgba(255,255,255,' + (0.34 - i * 0.09) + ')';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 光柱：预渲染成一张模糊图层，避免每帧做 filter
+    if (beamLayer) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'soft-light';
+      ctx.globalAlpha = 0.85;
+      var sway = Math.sin(t * 0.16) * 10;
+      ctx.drawImage(beamLayer, sway, 0, W, H);
+      ctx.restore();
+    }
+  }
+
+  function drawPlants() {
+    if (!IMG.plant) return;
+    plants.forEach(function (p) {
+      var sw = Math.sin(t * 0.6 + p.phase) * p.sway * 7;
+      var h = p.h, w = h * 0.62;
+      ctx.save();
+      ctx.translate(p.x, H * 0.995);
+      ctx.scale(p.flip ? -1 : 1, 1);
+      // 用倾斜模拟随风摆动
+      ctx.transform(1, 0, sw / (h * 1.6), 1, 0, 0);
+      ctx.globalAlpha = 0.9;
+      ctx.drawImage(IMG.plant, -w / 2, -h, w, h);
+      ctx.restore();
+    });
+  }
+
+  function drawFish(dt) {
+    var unit = Math.min(W, H);
+    fish.forEach(function (f) {
+      // 游动
+      var speed = f.speed * (f.target ? 1.45 : 1);
+      f.x += f.dir * speed * dt;
+
+      // 追食
+      if (f.target) {
+        var dy = f.target.y - f.y;
+        f.y += Math.max(-90, Math.min(90, dy * 2.2)) * dt;
+        if (Math.random() < 0.5) f.dir = f.target.x > f.x ? 1 : -1;
+        if (Math.abs(f.target.x - f.x) < 24 && Math.abs(f.target.y - f.y) < 30) {
+          f.target.alive = false;
+          f.target = null;
+        }
+      } else {
+        f.y += Math.sin(t * f.bob + f.phase) * 8 * dt;
+      }
+
+      // 边界
+      if (f.x > W + f.size) { f.x = -f.size; f.y = rand(H * 0.22, H * 0.86); }
+      if (f.x < -f.size) { f.x = W + f.size; f.y = rand(H * 0.22, H * 0.86); }
+      f.y = Math.max(H * 0.14, Math.min(H * 0.95, f.y));
+
+      var img = IMG[f.img];
+      if (!img) return;
+      var sz = f.size;
+      var tilt = Math.sin(t * f.bob * 0.9 + f.phase) * f.spin;
+
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      ctx.rotate(tilt * f.dir);
+      ctx.scale(f.dir, 1);
+      ctx.drawImage(img, -sz / 2, -sz / 2, sz, sz);
+      ctx.restore();
+    });
+  }
+
+  function drawBubbles(dt) {
+    bubbles.forEach(function (b) {
+      b.y -= b.v * dt;
+      b.x += Math.sin(t * 0.8 + b.phase) * b.amp * dt;
+      if (b.y < -10) { b.y = H + rand(0, 40); b.x = rand(0, W); }
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, 6.2832);
+      ctx.fillStyle = 'rgba(255,255,255,0.42)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+    });
+  }
+
+  function drawFoods(dt) {
+    for (var i = foods.length - 1; i >= 0; i--) {
+      var fd = foods[i];
+      fd.y += 8 * dt;
+      fd.life -= dt;
+      fd.r *= 0.995;
+      ctx.beginPath();
+      ctx.arc(fd.x, fd.y, fd.r, 0, 6.2832);
+      ctx.fillStyle = 'rgba(208,150,84,' + Math.max(0, Math.min(1, fd.life / 3)) * 0.75 + ')';
+      ctx.fill();
+      if (!fd.alive || fd.life <= 0 || fd.y > H) foods.splice(i, 1);
+    }
+  }
+
+  function drawRipples(dt) {
+    for (var i = ripples.length - 1; i >= 0; i--) {
+      var r = ripples[i];
+      r.r += 150 * dt;
+      r.a -= 1.6 * dt;
+      if (r.a <= 0) { ripples.splice(i, 1); continue; }
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.r, 0, 6.2832);
+      ctx.strokeStyle = 'rgba(255,255,255,' + r.a * 0.55 + ')';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    }
+  }
+
+  function drawVignette() {
+    var vg = ctx.createRadialGradient(W * 0.5, H * 0.45, Math.min(W, H) * 0.25, W * 0.5, H * 0.5, Math.max(W, H) * 0.78);
+    vg.addColorStop(0, 'rgba(120,110,90,0)');
+    vg.addColorStop(1, 'rgba(96,86,64,0.22)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // ---------- 主循环 ----------
+  var last = 0;
+  function frame(now) {
+    var dt = Math.min((now - last) / 1000 || 0, 0.05);
+    last = now;
+    t += dt;
+
+    ctx.clearRect(0, 0, W, H);
+    drawBackground();
+    drawPlants();
+    drawBubbles(dt);
+    drawFish(dt);
+    drawFoods(dt);
+    drawRipples(dt);
+    drawVignette();
+
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- 交互 ----------
+  function drop(x, y) {
+    ripples.push({ x: x, y: y, r: 6, a: 1 });
+    var count = 3 + Math.floor(Math.random() * 3);
+    for (var i = 0; i < count; i++) {
+      var fd = {
+        x: x + rand(-26, 26), y: y + rand(-10, 10),
+        r: rand(1.6, 3.2), life: rand(2.6, 4), alive: true
+      };
+      foods.push(fd);
+      // 最近的鱼去追
+      var best = null, bestD = 99999;
+      fish.forEach(function (f) {
+        var d = (f.x - fd.x) * (f.x - fd.x) + (f.y - fd.y) * (f.y - fd.y);
+        if (d < bestD) { bestD = d; best = f; }
+      });
+      if (best && bestD < 300000) best.target = fd;
+    }
+  }
+
+  function pointer(e) {
+    var r = canvas.getBoundingClientRect();
+    var x = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+    var y = (e.touches ? e.touches[0].clientY : e.clientY) - r.top;
+    drop(x, y);
+    var hint = document.getElementById('hint');
+    if (hint) hint.style.opacity = '0.25';
+  }
+
+  canvas.addEventListener('mousedown', pointer);
+  canvas.addEventListener('touchstart', function (e) { e.preventDefault(); pointer(e); }, { passive: false });
+  canvas.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
+
+  window.addEventListener('resize', function () { resize(); });
+  window.addEventListener('orientationchange', function () { setTimeout(resize, 260); });
+
+  loadImages().then(function () {
+    resize();
+    requestAnimationFrame(function (now) { last = now; frame(now); });
+  });
+})();
+</script>
+</body>
+</html>
